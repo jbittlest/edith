@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>E.D.I.T.H. diagnostics</title>
+
+<!-- Deliberately standalone-capable so it can be added to the home screen
+     and used to test whether standalone launch works AT ALL, independently
+     of the main app. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EDITH diag">
+
+<!-- No manifest link on purpose: this page must not inherit start_url or
+     scope from the app's manifest, or it cannot be used to test them.
+     No external CSS or JS either — a diagnostic that can fail to load is
+     worthless. Everything below is inline and dependency-free. -->
+<style>
+  body{margin:0;padding:20px 16px;background:#0a0806;color:#f4e6cb;
+       font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Monaco,monospace;
+       -webkit-text-size-adjust:100%}
+  h1{color:#ffb32b;font-size:14px;letter-spacing:.18em;margin:0 0 4px}
+  p.sub{color:#b39a6c;margin:0 0 18px;font-size:12px}
+  .row{border-left:2px solid #3a2c14;padding:6px 0 6px 12px;margin-bottom:8px;
+       word-break:break-word}
+  .k{color:#b39a6c;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+     display:block}
+  .v{color:#f4e6cb}
+  .ok{color:#6ee7a8}.bad{color:#ff5a4d}.warn{color:#ffb32b}
+  .row.ok{border-left-color:#6ee7a8}
+  .row.bad{border-left-color:#ff5a4d}
+  button{font:inherit;font-size:13px;letter-spacing:.12em;text-transform:uppercase;
+         color:#ffb32b;background:rgba(255,179,43,.08);border:1px solid #6b4d18;
+         padding:12px 14px;width:100%;margin-top:10px;-webkit-appearance:none}
+  a{color:#ffb32b}
+  #out{margin-top:8px}
+</style>
+</head>
+<body>
+
+<h1>E.D.I.T.H. DIAGNOSTICS</h1>
+<p class="sub">Screenshot this whole page. No service worker is registered here.</p>
+
+<div id="out">Running…</div>
+
+<button type="button" id="purge">Purge service workers + caches</button>
+<button type="button" id="copy">Copy report to clipboard</button>
+<p><a href="./">&larr; back to the app</a></p>
+
+<script>
+(function () {
+  var out = document.getElementById('out');
+  var lines = [];
+
+  function row(key, value, state) {
+    lines.push(key + ': ' + value);
+    var d = document.createElement('div');
+    d.className = 'row' + (state ? ' ' + state : '');
+    var k = document.createElement('span');
+    k.className = 'k'; k.textContent = key;
+    var v = document.createElement('span');
+    v.className = 'v ' + (state || ''); v.textContent = value;
+    d.appendChild(k); d.appendChild(v);
+    out.appendChild(d);
+  }
+
+  out.textContent = '';
+
+  /* ---- how was this launched? This is the question that matters. ---- */
+  var iosStandalone = (window.navigator.standalone === true);
+  var mqStandalone = false;
+  try {
+    mqStandalone = window.matchMedia('(display-mode: standalone)').matches;
+  } catch (e) {}
+  var standalone = iosStandalone || mqStandalone;
+
+  row('Launched as', standalone ? 'HOME SCREEN APP (standalone)' : 'Browser tab',
+      standalone ? 'ok' : 'warn');
+  row('navigator.standalone', String(window.navigator.standalone));
+  row('display-mode: standalone', String(mqStandalone));
+  row('URL', location.href);
+  row('Secure context', String(window.isSecureContext),
+      window.isSecureContext ? 'ok' : 'bad');
+  row('User agent', navigator.userAgent);
+
+  /* ---- capabilities the app depends on ---- */
+  row('SpeechRecognition',
+      String(!!(window.SpeechRecognition || window.webkitSpeechRecognition)),
+      (window.SpeechRecognition || window.webkitSpeechRecognition) ? 'ok' : 'bad');
+  row('speechSynthesis', String(!!window.speechSynthesis),
+      window.speechSynthesis ? 'ok' : 'bad');
+  row('geolocation', String(!!(navigator && navigator.geolocation)));
+  row('serviceWorker API', String('serviceWorker' in navigator));
+  row('caches API', String(!!window.caches));
+
+  var ls = 'unavailable';
+  try { localStorage.setItem('__t', '1'); localStorage.removeItem('__t'); ls = 'writable'; }
+  catch (e) { ls = 'BLOCKED (' + e.name + ')'; }
+  row('localStorage', ls, ls === 'writable' ? 'ok' : 'bad');
+
+  /* ---- service worker state ---- */
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function (regs) {
+      row('SW registrations', regs.length === 0 ? 'none' : String(regs.length),
+          regs.length ? 'warn' : 'ok');
+      regs.forEach(function (r, i) {
+        row('SW #' + (i + 1) + ' scope', r.scope);
+        row('SW #' + (i + 1) + ' state',
+            (r.active && 'active') || (r.installing && 'installing') ||
+            (r.waiting && 'waiting') || 'unknown');
+      });
+    })['catch'](function (e) { row('SW registrations', 'ERROR ' + e.message, 'bad'); });
+  }
+
+  if (window.caches) {
+    caches.keys().then(function (names) {
+      row('Caches', names.length ? names.join(', ') : 'none');
+      if (!names.length) return;
+      return caches.open(names[0]).then(function (c) {
+        return c.keys().then(function (ks) {
+          row('Entries in ' + names[0], String(ks.length),
+              ks.length ? 'ok' : 'bad');
+        });
+      });
+    })['catch'](function (e) { row('Caches', 'ERROR ' + e.message, 'bad'); });
+  }
+
+  /* ---- can we actually fetch the app's files from here? ---- */
+  var targets = ['./', 'index.html', 'manifest.webmanifest',
+                 'css/styles.css', 'js/app.js', 'sw.js'];
+  targets.forEach(function (t) {
+    fetch(t, { cache: 'no-store' }).then(function (r) {
+      row('GET ' + t, r.status + ' ' + (r.headers.get('content-type') || ''),
+          r.ok ? 'ok' : 'bad');
+    })['catch'](function (e) {
+      row('GET ' + t, 'FAILED ' + e.message, 'bad');
+    });
+  });
+
+  /* ---- the manifest's own values, which is what launches the app ---- */
+  fetch('manifest.webmanifest', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (m) {
+      row('manifest start_url (raw)', String(m.start_url));
+      row('manifest scope (raw)', String(m.scope));
+      try {
+        var base = new URL('manifest.webmanifest', location.href).href;
+        row('start_url resolves to', new URL(m.start_url, base).href, 'ok');
+        row('scope resolves to', new URL(m.scope, base).href);
+      } catch (e) {
+        row('start_url resolves to', 'UNRESOLVABLE ' + e.message, 'bad');
+      }
+    })['catch'](function (e) {
+      row('manifest', 'FAILED ' + e.message, 'bad');
+    });
+
+  /* ---- controls ---- */
+  document.getElementById('purge').addEventListener('click', function () {
+    var steps = [];
+    if ('serviceWorker' in navigator) {
+      steps.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister(); }));
+      }));
+    }
+    if (window.caches) {
+      steps.push(caches.keys().then(function (ns) {
+        return Promise.all(ns.map(function (n) { return caches['delete'](n); }));
+      }));
+    }
+    Promise.all(steps).then(function () {
+      alert('Service workers and caches cleared. Close this app completely, then reopen it.');
+    })['catch'](function (e) { alert('Purge failed: ' + e.message); });
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var text = lines.join('\n');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(function () { alert('Copied.'); })
+        ['catch'](function () { alert('Copy failed — screenshot instead.'); });
+    } else {
+      alert('Clipboard unavailable — screenshot instead.');
+    }
+  });
+})();
+</script>
+</body>
+</html>

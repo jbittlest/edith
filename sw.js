@@ -18,7 +18,7 @@
    falls through to the network. (An earlier revision matched with
    ignoreSearch, which meant a stale worker happily served old assets to a
    freshly-bumped page — the two mechanisms cancelled out.) */
-var VERSION = '5';
+var VERSION = '6';
 var CACHE = 'edith-v' + VERSION;
 var Q = '?v=' + VERSION;
 
@@ -96,6 +96,10 @@ self.addEventListener('fetch', function (event) {
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return;
+
+  // The diagnostics page must never be served from cache — a stale copy of
+  // the tool you are using to debug staleness is its own little nightmare.
+  if (url.pathname.indexOf('diag.html') !== -1) return;
 
   // Navigations: try the network so a fresh deploy is picked up, fall
   // back to the cached shell when offline.
