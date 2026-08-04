@@ -38,6 +38,9 @@
   /* ============================== boot =============================== */
 
   document.addEventListener('DOMContentLoaded', function () {
+    // Runs before anything else so a wedged worker can always be cleared.
+    if (maybePurgeServiceWorker()) return;
+
     cache();
     applySettingsToForm();
     wire();
@@ -497,9 +500,36 @@
    * Same secure-context requirement as the microphone, so this quietly
    * does nothing over http or file://.
    */
+  /**
+   * Escape hatch: loading the app with ?nosw=1 tears out the worker and
+   * every cache, then reloads clean. This exists because a broken worker
+   * in an iOS home-screen app is otherwise unrecoverable from the phone —
+   * there is no address bar, no console, and no reload button.
+   * @returns {boolean} true if a purge is under way (skip normal boot)
+   */
+  function maybePurgeServiceWorker() {
+    if (location.search.indexOf('nosw=1') === -1) return false;
+    if (!('serviceWorker' in navigator)) return false;
+
+    var done = function () {
+      location.replace(location.pathname);   // drop the query, reload clean
+    };
+
+    navigator.serviceWorker.getRegistrations().then(function (regs) {
+      return Promise.all(regs.map(function (r) { return r.unregister(); }));
+    }).then(function () {
+      return window.caches ? caches.keys().then(function (names) {
+        return Promise.all(names.map(function (n) { return caches['delete'](n); }));
+      }) : null;
+    }).then(done)['catch'](done);
+
+    return true;
+  }
+
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (!window.isSecureContext && location.hostname !== 'localhost') return;
+    if (location.search.indexOf('nosw=1') !== -1) return;   // purge in progress
 
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js')['catch'](function (e) {

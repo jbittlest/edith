@@ -20,9 +20,51 @@
 <!-- ?v= is a cache buster. iOS Safari and GitHub Pages both hold on to
      assets hard; bump this number whenever you edit a css/js file or your
      phone will keep running the old build. -->
-<link rel="stylesheet" href="css/styles.css?v=4">
+<link rel="stylesheet" href="css/styles.css?v=5">
+
+<!-- Boot guard. Runs before anything else so a startup failure shows a
+     readable message instead of a blank page. A white screen with no
+     diagnostics is the worst way for this app to fail, especially in an
+     iOS home-screen app where there is no address bar and no console. -->
+<script>
+(function () {
+  var shown = false;
+  function report(detail) {
+    if (shown) return;
+    shown = true;
+    try {
+      var box = document.createElement('pre');
+      box.setAttribute('style',
+        'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;margin:0;' +
+        'padding:28px 20px;background:#0a0806;color:#ffb32b;overflow:auto;' +
+        'font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'white-space:pre-wrap;word-break:break-word');
+      box.textContent =
+        'E.D.I.T.H. FAILED TO START\n\n' + detail +
+        '\n\nBuild v5\n' + navigator.userAgent +
+        '\n\nTap and hold to copy this.\n' +
+        'To clear a bad offline cache, add ?nosw=1 to the end of the URL.';
+      (document.body || document.documentElement).appendChild(box);
+    } catch (e) { /* nothing left to try */ }
+  }
+  window.addEventListener('error', function (e) {
+    report((e.message || 'Script error') + '\n' +
+           (e.filename || '') + (e.lineno ? ':' + e.lineno : ''));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason;
+    report('Unhandled rejection: ' + ((r && (r.message || r)) || 'unknown'));
+  });
+})();
+</script>
 </head>
 <body>
+
+<noscript>
+  <p style="padding:24px;color:#ffb32b;background:#0a0806;margin:0;font:15px/1.6 sans-serif">
+    E.D.I.T.H. needs JavaScript. Enable it in Settings &rarr; Safari &rarr; Advanced.
+  </p>
+</noscript>
 
 <!-- Decorative HUD frame: corner brackets, scanlines, drifting sweep.
      pointer-events:none so it never eats a tap. -->
@@ -230,10 +272,10 @@
   </div>
 </div>
 
-<script src="js/speech.js?v=4"></script>
-<script src="js/location.js?v=4"></script>
-<script src="js/assistant.js?v=4"></script>
-<script src="js/app.js?v=4"></script>
+<script src="js/speech.js?v=5"></script>
+<script src="js/location.js?v=5"></script>
+<script src="js/assistant.js?v=5"></script>
+<script src="js/app.js?v=5"></script>
 </body>
 </html>
 

@@ -18,7 +18,7 @@
    falls through to the network. (An earlier revision matched with
    ignoreSearch, which meant a stale worker happily served old assets to a
    freshly-bumped page — the two mechanisms cancelled out.) */
-var VERSION = '4';
+var VERSION = '5';
 var CACHE = 'edith-v' + VERSION;
 var Q = '?v=' + VERSION;
 
@@ -37,14 +37,39 @@ var PRECACHE = [
   'icons/apple-touch-icon.png'
 ];
 
+/* The shell is useless without these; icons are cosmetic. If a critical
+   entry cannot be cached we deliberately fail the install, so the worker
+   never activates and the site simply runs from the network. A worker that
+   activates with a broken cache is far worse than no worker at all. */
+var CRITICAL = {
+  './': 1, 'index.html': 1,
+  'css/styles.css': 1, 'js/speech.js': 1, 'js/location.js': 1,
+  'js/assistant.js': 1, 'js/app.js': 1
+};
+
+function isCritical(url) {
+  return !!CRITICAL[url.split('?')[0]];
+}
+
+function addToCache(cache, url) {
+  // Safari has been inconsistent about the Request cache option; fall back
+  // to a plain add rather than letting a constructor throw kill the install.
+  var req;
+  try {
+    req = new Request(url, { cache: 'reload' });
+  } catch (e) {
+    req = url;
+  }
+  return cache.add(req);
+}
+
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      // addAll is all-or-nothing; one 404 would leave us with no cache at
-      // all, so each entry is added independently.
       return Promise.all(PRECACHE.map(function (url) {
-        return cache.add(new Request(url, { cache: 'reload' }))['catch'](function () {
-          /* a missing optional asset must not abort the install */
+        return addToCache(cache, url)['catch'](function (err) {
+          if (isCritical(url)) throw err;   // abort the whole install
+          /* a missing icon is not worth failing over */
         });
       }));
     }).then(function () { return self.skipWaiting(); })
@@ -74,12 +99,19 @@ self.addEventListener('fetch', function (event) {
 
   // Navigations: try the network so a fresh deploy is picked up, fall
   // back to the cached shell when offline.
+  //
+  // CRITICAL: every branch must resolve to a real Response. Handing
+  // respondWith(undefined) produces a network error, which a home-screen
+  // app on iOS renders as a blank white screen with no way to recover —
+  // the worker is already installed, so the user cannot even reload their
+  // way out of it. Always return something.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)['catch'](function () {
-        return caches.match('index.html')
-          .then(function (hit) { return hit || caches.match('./'); });
-      })
+      fetch(req).then(function (res) {
+        return (res && (res.ok || res.type === 'opaqueredirect'))
+          ? res
+          : shellOrNotice();
+      })['catch'](shellOrNotice)
     );
     return;
   }
@@ -88,15 +120,52 @@ self.addEventListener('fetch', function (event) {
   // asset misses the cache and goes to the network as intended.
   event.respondWith(
     caches.match(req).then(function (hit) {
-      var live = fetch(req).then(function (res) {
+      if (hit) return hit;
+      return fetch(req).then(function (res) {
         if (res && res.ok) {
           var copy = res.clone();
           caches.open(CACHE).then(function (c) { c.put(req, copy); });
         }
         return res;
-      })['catch'](function () { return hit; });
-      return hit || live;
+      })['catch'](function () {
+        // Same rule as above — a missing script must fail as a readable
+        // error, not as undefined.
+        return new Response('/* offline: asset unavailable */', {
+          status: 504,
+          statusText: 'Offline',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      });
     })
   );
 });
+
+/** The cached shell, or a legible page explaining why there isn't one. */
+function shellOrNotice() {
+  return caches.match('index.html')
+    .then(function (hit) { return hit || caches.match('./'); })
+    .then(function (hit) { return hit || offlineNotice(); });
+}
+
+function offlineNotice() {
+  var html = '<!doctype html><html><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+    '<title>E.D.I.T.H. offline</title><style>' +
+    'body{margin:0;padding:32px 22px;background:#0a0806;color:#f4e6cb;' +
+    'font:16px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}' +
+    'h1{color:#ffb32b;font-size:15px;letter-spacing:.2em;margin:0 0 18px}' +
+    'a{color:#ffb32b}p{margin:0 0 14px}' +
+    '</style></head><body>' +
+    '<h1>E.D.I.T.H. — NO CONNECTION</h1>' +
+    '<p>The app could not reach the network and has no offline copy stored ' +
+    'yet. The offline copy is saved on the first successful load.</p>' +
+    '<p>Open this page once with a connection, then it will work offline.</p>' +
+    '<p><a href="?nosw=1">Reset the offline cache</a></p>' +
+    '</body></html>';
+
+  return new Response(html, {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' }
+  });
+}
 
