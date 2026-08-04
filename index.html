@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover -> lets us use env(safe-area-inset-*) on notched iPhones -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0806">
+<meta name="description" content="E.D.I.T.H. — a voice-driven heads-up assistant that runs entirely in the browser.">
+<title>E.D.I.T.H.</title>
+
+<!-- Add-to-Home-Screen (iOS reads these; Android reads the manifest) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EDITH">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+
+<!-- ?v= is a cache buster. iOS Safari and GitHub Pages both hold on to
+     assets hard; bump this number whenever you edit a css/js file or your
+     phone will keep running the old build. -->
+<link rel="stylesheet" href="css/styles.css?v=4">
+</head>
+<body>
+
+<!-- Decorative HUD frame: corner brackets, scanlines, drifting sweep.
+     pointer-events:none so it never eats a tap. -->
+<div class="hud" aria-hidden="true">
+  <div class="hud__scan"></div>
+  <div class="hud__sweep"></div>
+  <span class="hud__corner hud__corner--tl"></span>
+  <span class="hud__corner hud__corner--tr"></span>
+  <span class="hud__corner hud__corner--bl"></span>
+  <span class="hud__corner hud__corner--br"></span>
+</div>
+
+<div class="app">
+
+  <header class="bar bar--top">
+    <div class="brand">
+      <span class="brand__name">E.D.I.T.H.</span>
+      <span class="brand__status" id="statusText" data-state="idle">STANDBY</span>
+    </div>
+    <button type="button" class="iconbtn" id="settingsBtn" aria-label="Configuration" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/>
+        <path d="M19.4 13a7.8 7.8 0 0 0 0-2l2-1.5-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L14.9 3H9.1l-.4 2.6c-.6.3-1.2.6-1.7 1l-2.4-1-2 3.4L2.6 11a7.8 7.8 0 0 0 0 2l-2 1.5 2 3.4 2.4-1c.5.4 1.1.8 1.7 1L9.1 21h5.8l.4-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+      </svg>
+    </button>
+  </header>
+
+  <!-- Non-fatal warnings (no mic support, insecure origin, etc.) land here -->
+  <div class="notices" id="notices" role="status" aria-live="polite"></div>
+
+  <main class="chat" id="chat" aria-live="polite" aria-label="Conversation log">
+    <!-- entries injected here -->
+  </main>
+
+  <div class="transcript" id="transcript" aria-live="polite" hidden></div>
+
+  <footer class="bar bar--bottom">
+    <form class="composer" id="composer" autocomplete="off">
+      <input
+        class="composer__input"
+        id="textInput"
+        type="text"
+        inputmode="text"
+        enterkeyhint="send"
+        placeholder="Type or tap to speak"
+        aria-label="Message">
+      <button type="submit" class="iconbtn iconbtn--send" id="sendBtn" aria-label="Transmit">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M3.6 20.4 21 12 3.6 3.6 3.6 10l12 2-12 2z"/>
+        </svg>
+      </button>
+    </form>
+
+    <button type="button" class="mic" id="micBtn" aria-label="Start listening" aria-pressed="false">
+      <span class="mic__ring" aria-hidden="true"></span>
+      <span class="mic__reticle" aria-hidden="true"></span>
+      <svg class="mic__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3z"/>
+        <path d="M18 11a6 6 0 0 1-12 0M12 17v4M8.5 21h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <p class="hint" id="hint">Awaiting input</p>
+  </footer>
+
+</div>
+
+<!-- ------------------------------------------------------------------ -->
+<!-- Configuration sheet                                                 -->
+<!-- ------------------------------------------------------------------ -->
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet__backdrop" id="sheetBackdrop"></div>
+  <div class="sheet__panel">
+    <div class="sheet__grab" aria-hidden="true"></div>
+    <div class="sheet__head">
+      <h2 id="sheetTitle">Configuration</h2>
+      <button type="button" class="textbtn" id="sheetClose">Close</button>
+    </div>
+
+    <div class="sheet__body">
+
+      <section class="field">
+        <label class="field__label" for="brainSelect">Response source</label>
+        <select class="control" id="brainSelect">
+          <option value="local">Local core — offline</option>
+          <option value="claude">Claude uplink — API key</option>
+        </select>
+        <p class="field__note" id="brainNote"></p>
+      </section>
+
+      <section class="field" id="keyField" hidden>
+        <label class="field__label" for="apiKeyInput">Anthropic API key</label>
+        <input class="control" id="apiKeyInput" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+        <p class="field__note field__note--warn">
+          SECURITY ADVISORY — this is a front-end-only build, so the key is held
+          in this browser and transmitted directly from this device. Anyone with
+          the device, any extension running in this page, or anyone inspecting
+          the traffic can read it. Use a key you can rotate, set a spend limit,
+          and never publish this page with a key already in it.
+        </p>
+      </section>
+
+      <section class="field field--row">
+        <label class="field__label" for="locationToggle">Position access</label>
+        <input class="switch" id="locationToggle" type="checkbox">
+      </section>
+
+      <div id="locationDetail" hidden>
+        <section class="field">
+          <label class="field__label" for="locationPrecision">Precision</label>
+          <select class="control" id="locationPrecision">
+            <option value="approx">Approximate — rounded to ~1 km</option>
+            <option value="precise">Precise — full GPS accuracy</option>
+          </select>
+        </section>
+
+        <section class="field">
+          <label class="field__label">Current fix</label>
+          <p class="field__note" id="locationStatus">No position stored.</p>
+          <div class="field__pair">
+            <button type="button" class="textbtn textbtn--test" id="locateBtn">Locate now</button>
+            <button type="button" class="textbtn textbtn--test" id="forgetLocationBtn">Forget</button>
+          </div>
+        </section>
+
+        <p class="field__note field__note--warn">
+          PRIVACY — where your position goes, exactly. With the local core it
+          never leaves the device. With the Claude uplink on, it is included in
+          every request to Anthropic. Asking for a place name sends the
+          coordinates to BigDataCloud's public geocoder. Approximate mode
+          rounds the coordinates <em>before</em> any of that happens, so the
+          precise value is discarded rather than merely hidden. "Forget" wipes
+          the stored fix.
+        </p>
+      </div>
+
+      <section class="field">
+        <label class="field__label" for="langSelect">Input language</label>
+        <select class="control" id="langSelect">
+          <option value="en-US">English (US)</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="en-AU">English (Australia)</option>
+          <option value="es-ES">Español</option>
+          <option value="fr-FR">Français</option>
+          <option value="de-DE">Deutsch</option>
+          <option value="it-IT">Italiano</option>
+          <option value="pt-BR">Português (Brasil)</option>
+          <option value="ja-JP">日本語</option>
+        </select>
+      </section>
+
+      <section class="field">
+        <label class="field__label" for="voiceSelect">Output voice</label>
+        <div class="field__pair">
+          <select class="control" id="voiceSelect"></select>
+          <button type="button" class="textbtn textbtn--test" id="testVoiceBtn">Test</button>
+        </div>
+        <p class="field__note" id="voiceNote"></p>
+      </section>
+
+      <section class="field">
+        <label class="field__label" for="rateInput">Speech rate <span class="field__value" id="rateValue">1.0×</span></label>
+        <input class="control control--range" id="rateInput" type="range" min="0.6" max="1.6" step="0.05" value="1">
+      </section>
+
+      <section class="field">
+        <label class="field__label" for="pitchInput">Pitch <span class="field__value" id="pitchValue">1.00</span></label>
+        <input class="control control--range" id="pitchInput" type="range" min="0.6" max="1.4" step="0.05" value="1">
+      </section>
+
+      <p class="field__note field__note--tip">
+        On iOS the best voices are a free download and are <em>not</em> installed
+        by default. Go to Settings → Accessibility → Spoken Content → Voices →
+        English and grab a <strong>Premium</strong> or <strong>Enhanced</strong>
+        voice (Ava, Zoe and Evan are the good ones). Reload this page afterwards
+        and they appear at the top of the list. It is the single biggest
+        improvement available.
+      </p>
+
+      <section class="field field--row">
+        <label class="field__label" for="speakToggle">Audio output</label>
+        <input class="switch" id="speakToggle" type="checkbox" checked>
+      </section>
+
+      <section class="field field--row">
+        <label class="field__label" for="handsFreeToggle">Continuous listening</label>
+        <input class="switch" id="handsFreeToggle" type="checkbox">
+      </section>
+      <p class="field__note">
+        iOS only reliably opens the microphone from a tap. Continuous mode
+        attempts to reopen it after each response and disengages itself if
+        Safari refuses.
+      </p>
+
+      <section class="field">
+        <button type="button" class="btn btn--danger" id="clearBtn">Purge log</button>
+      </section>
+
+      <p class="sheet__foot">
+        Recognition on iOS routes through Apple's dictation service: it requires
+        a network connection and Settings → General → Keyboard → Enable
+        Dictation.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="js/speech.js?v=4"></script>
+<script src="js/location.js?v=4"></script>
+<script src="js/assistant.js?v=4"></script>
+<script src="js/app.js?v=4"></script>
+</body>
+</html>
+
