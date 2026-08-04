@@ -126,11 +126,22 @@
     })['catch'](function (e) { row('Caches', 'ERROR ' + e.message, 'bad'); });
   }
 
+  /* A unique query per probe. `cache: 'no-store'` only bypasses the HTTP
+     cache — a service worker matching on exact URL will still answer from
+     its own store, which would make this page report stale values. The
+     query guarantees a cache miss and therefore a genuine network result. */
+  var nonce = 0;
+  function fresh(path) {
+    nonce++;
+    return path + (path.indexOf('?') === -1 ? '?' : '&') +
+           '_probe=' + Date.now() + '_' + nonce;
+  }
+
   /* ---- can we actually fetch the app's files from here? ---- */
   var targets = ['./', 'index.html', 'manifest.webmanifest',
                  'css/styles.css', 'js/app.js', 'sw.js'];
   targets.forEach(function (t) {
-    fetch(t, { cache: 'no-store' }).then(function (r) {
+    fetch(fresh(t), { cache: 'no-store' }).then(function (r) {
       row('GET ' + t, r.status + ' ' + (r.headers.get('content-type') || ''),
           r.ok ? 'ok' : 'bad');
     })['catch'](function (e) {
@@ -139,7 +150,7 @@
   });
 
   /* ---- the manifest's own values, which is what launches the app ---- */
-  fetch('manifest.webmanifest', { cache: 'no-store' })
+  fetch(fresh('manifest.webmanifest'), { cache: 'no-store' })
     .then(function (r) { return r.json(); })
     .then(function (m) {
       row('manifest start_url (raw)', String(m.start_url));
