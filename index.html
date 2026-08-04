@@ -9,18 +9,23 @@
 <meta name="description" content="E.D.I.T.H. — a voice-driven heads-up assistant that runs entirely in the browser.">
 <title>E.D.I.T.H.</title>
 
-<!-- Add-to-Home-Screen (iOS reads these; Android reads the manifest) -->
+<!-- Add-to-Home-Screen (iOS reads these; Android reads the manifest).
+     Both spellings are declared: apple- is the long-standing one, and newer
+     WebKit also honours the unprefixed name. Without one of these, a
+     home-screen icon is just a bookmark that opens Safari — which is what
+     most websites do, and why adding "a random site" behaves that way. -->
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="EDITH">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 
 <!-- ?v= is a cache buster. iOS Safari and GitHub Pages both hold on to
      assets hard; bump this number whenever you edit a css/js file or your
      phone will keep running the old build. -->
-<link rel="stylesheet" href="css/styles.css?v=6">
+<link rel="stylesheet" href="css/styles.css?v=7">
 
 <!-- Boot guard. Runs before anything else so a startup failure shows a
      readable message instead of a blank page. A white screen with no
@@ -41,7 +46,7 @@
         'white-space:pre-wrap;word-break:break-word');
       box.textContent =
         'E.D.I.T.H. FAILED TO START\n\n' + detail +
-        '\n\nBuild v6\n' + navigator.userAgent +
+        '\n\nBuild v7\n' + navigator.userAgent +
         '\n\nTap and hold to copy this.\n' +
         'To clear a bad offline cache, add ?nosw=1 to the end of the URL.';
       (document.body || document.documentElement).appendChild(box);
@@ -272,10 +277,10 @@
   </div>
 </div>
 
-<script src="js/speech.js?v=6"></script>
-<script src="js/location.js?v=6"></script>
-<script src="js/assistant.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/speech.js?v=7"></script>
+<script src="js/location.js?v=7"></script>
+<script src="js/assistant.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>
 

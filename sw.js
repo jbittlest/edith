@@ -18,7 +18,7 @@
    falls through to the network. (An earlier revision matched with
    ignoreSearch, which meant a stale worker happily served old assets to a
    freshly-bumped page — the two mechanisms cancelled out.) */
-var VERSION = '6';
+var VERSION = '7';
 var CACHE = 'edith-v' + VERSION;
 var Q = '?v=' + VERSION;
 
